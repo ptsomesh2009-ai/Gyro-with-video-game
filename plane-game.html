@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Tilt — 3D Airplane</title>
+<style>@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+:root{color-scheme:dark;--bg:#0d1224;--lime:#cbff59;--muted:#a3a8bd;--line:#ffffff22}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#8fd3ff;color:#fff;font-family:'Space Grotesk',system-ui,sans-serif}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.mono{font:11px 'DM Mono',ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+.glass{background:#0d1224a8;backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px}
+.hud{position:fixed;left:18px;top:16px;padding:12px 16px;display:grid;grid-template-columns:auto auto;gap:4px 18px;z-index:5}
+.hud label{color:var(--muted)}.hud b{font:600 22px 'Space Grotesk';text-align:right}.hud .small{font:500 14px 'DM Mono',monospace}
+.hud .lives{color:#ff6b7d;letter-spacing:.15em}
+.top{position:fixed;right:18px;top:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:60vw;z-index:6}
+.btn{border:1px solid #ffffff30;background:#0d1224b0;color:#fff;font:700 12px 'Space Grotesk';border-radius:10px;padding:9px 13px;cursor:pointer;backdrop-filter:blur(8px)}.btn:hover{filter:brightness(1.25)}.btn.primary{background:var(--lime);color:#141625;border:0}.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.tag{border:1px solid var(--line);border-radius:99px;padding:8px 12px;background:#0d1224b0}.tag[data-tone=ok]{color:var(--lime);border-color:#cbff5960}.tag[data-tone=bad]{color:#ff9bad}.tag[data-tone=warn],.tag[data-tone=wait]{color:#ffd37a}
+.msg{position:fixed;right:18px;top:62px;max-width:360px;text-align:right;color:#fff;text-shadow:0 1px 8px #000a;z-index:5;font:12px 'DM Mono',monospace}
+.panel{position:fixed;right:18px;bottom:18px;width:250px;padding:12px 14px;z-index:5}
+.panel .head{display:flex;justify-content:space-between;color:var(--muted);margin-bottom:8px}.panel .head b{font-weight:500;color:#fff}.panel b[data-tone=ok]{color:var(--lime)}.panel b[data-tone=wait]{color:#ffd37a}
+.row{display:flex;gap:12px;align-items:center}.axes{flex:1;display:grid;gap:6px}.ax{display:grid;grid-template-columns:14px 1fr 38px;gap:6px;align-items:center;font:10px 'DM Mono'}.bar{height:6px;border-radius:3px;background:#ffffff1c;position:relative;overflow:hidden}.bar i{position:absolute;top:0;bottom:0;left:50%;width:0;background:var(--lime)}.ax span{text-align:right}
+.hz{width:70px;height:70px;border-radius:50%;overflow:hidden;border:1px solid #ffffff40;background:linear-gradient(#5aa9ff 50%,#7a5a3a 50%)}
+details{margin-top:10px;color:var(--muted)}summary{cursor:pointer}details label{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}details input[type=range]{width:100px;accent-color:#cbff59}details input[type=checkbox]{accent-color:#cbff59}
+details .air-select{max-width:145px;background:#0d1224;color:#fff;border:1px solid #ffffff35;border-radius:6px;padding:4px;font:11px 'DM Mono',monospace}
+details .air-axis{display:grid;grid-template-columns:36px 1fr 34px;gap:7px;margin-top:5px;font:10px 'DM Mono',monospace}
+details .air-axis input[type=range]{width:100%;min-width:0}
+.air-status{font:10px 'DM Mono',monospace;margin-top:8px;color:var(--muted)}
+.center{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px));padding:26px 28px;text-align:center;z-index:8}.center h2{margin:0 0 8px;font-size:30px;letter-spacing:-.04em}.center p{color:#c6c9d8;font-size:14px;line-height:1.55;margin:0 0 16px}.center ul{text-align:left;color:#c6c9d8;font-size:13px;line-height:1.7;padding-left:20px;margin:0 0 16px}
+.hidden{display:none!important}
+.cal{position:fixed;z-index:9;top:92px;left:50%;transform:translateX(-50%);width:min(430px,calc(100% - 28px));padding:12px 16px;text-align:center;font-weight:500;font-size:14px}.cal.ready{border-color:var(--lime);color:var(--lime)}.cal .pb{height:6px;border-radius:3px;background:#ffffff1c;margin-top:9px;overflow:hidden}.cal .pb i{display:block;height:100%;width:0;background:var(--lime)}
+.bottomhint{position:fixed;left:18px;bottom:16px;color:#0d1224;text-shadow:0 1px 6px #fff8;z-index:5;font-weight:600}
+@media(max-width:700px){.panel{width:200px}.msg{display:none}.hud b{font-size:17px}}
+</style></head>
+<body>
+<canvas id="gl"></canvas>
+<div class="hud glass mono"><label>Score</label><b id="score">0</b><label>Lives</label><b class="lives" id="lives">♥♥♥</b><label>Altitude</label><span class="small" id="alt">—</span><label>Speed</label><span class="small" id="spd">—</span><label>Best</label><span class="small" id="best">0</span><label>Combo</label><span class="small" id="combo"></span></div>
+<div class="top"><button class="btn" id="connectEsp">Connect ESP32</button><button class="btn" id="calBtn">Calibrate (C)</button><div class="tag mono" id="espStatus" data-tone="idle">Connect ESP32</div></div>
+<div class="msg" id="linkMsg"></div>
+<div class="cal glass hidden" id="calBanner"><div id="calText"></div><div class="pb"><i id="calFill"></i></div></div>
+<div class="center glass" id="menu"><h2>Sky Tilt ✈</h2><p>Strap the sensor on your hand and fly with hand tilt.</p><ul><li>Connect the ESP32, then hold your hand <b>flat &amp; still</b> for 1.5 s — that is level flight.</li><li>Tilt <b>left/right</b> to steer, tilt <b>forward/back</b> to dive/climb.</li><li>Fly through the golden rings, avoid towers and mountains.</li><li>No sensor? Arrow keys / WASD. <b>C</b> recalibrates, <b>P</b> pauses.</li></ul><button class="btn primary" id="startBtn">Start flying (Space)</button></div>
+<div class="center glass hidden" id="over"><h2>Crashed!</h2><p>Final score <b id="finalScore">0</b></p><button class="btn primary" id="againBtn">Fly again (Space)</button></div>
+<div class="center glass hidden" id="pause"><h2>Paused</h2><p>Press P to continue.</p></div>
+<aside class="panel glass mono"><div class="head"><span>Hand sensor</span><b id="spState" data-tone="idle">NO SENSOR</b></div>
+<div class="row"><div class="axes"><div class="ax"><label>X</label><div class="bar"><i id="barX"></i></div><span id="valX">—</span></div><div class="ax"><label>Y</label><div class="bar"><i id="barY"></i></div><span id="valY">—</span></div><div class="ax"><label>Z</label><div class="bar"></div><span id="valZ">—</span></div></div>
+<div class="hz"><svg viewBox="-35 -35 70 70" width="70" height="70"><g id="horizon"><rect x="-80" y="-80" width="160" height="80" fill="#5aa9ff"/><rect x="-80" y="0" width="160" height="80" fill="#7a5a3a"/><line x1="-80" y1="0" x2="80" y2="0" stroke="#fff" stroke-width="1.5"/></g><path d="M-14 0H-5M5 0H14M0 -2V3" stroke="#ffc23d" stroke-width="2" fill="none"/></svg></div></div>
+<div style="margin-top:8px;color:#a3a8bd" id="ctlSrc">keyboard control</div>
+<details><summary>Aircraft</summary>
+<label>Model <select class="air-select" id="aircraftSelect"><option value="aero">AeroPlane</option><option value="biplane">Biplane · propeller</option><option value="f35">F-35 Lightning II · jet</option></select></label>
+<label class="air-axis"><span>Yaw</span><input id="airYaw" type="range" min="-180" max="180" step="1"><b id="airYawVal">0°</b></label>
+<label class="air-axis"><span>Pitch</span><input id="airPitch" type="range" min="-180" max="180" step="1"><b id="airPitchVal">0°</b></label>
+<label class="air-axis"><span>Roll</span><input id="airRoll" type="range" min="-180" max="180" step="1"><b id="airRollVal">0°</b></label>
+<button class="btn" id="resetAircraftOrientation" type="button">Reset orientation</button>
+<div class="air-status" id="aircraftStatus">Loading aircraft…</div>
+</details>
+<details><summary>Tune controls</summary><label>Tilt range (counts) <input id="range" type="range" min="120" max="600" step="10"><b id="rangeVal">280</b></label><label>Swap X/Y <input id="axSwap" type="checkbox"></label><label>Invert left/right <input id="axInvX" type="checkbox"></label><label>Invert climb/dive <input id="axInvY" type="checkbox"></label></details></aside>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script id="core">
+const Core=(()=>{
+'use strict';
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+/* ───────────────────────── Firmware line parsing ─────────────────────────
+   Firmware prints:  X=2048,Y=2051,Z=2290,MOVING=0,STEP=3,DEV=5,T=123456
+   Only X, Y and Z are required, so the older "X=..,Y=..,Z=..,MOVING=.." format still works.
+   Boot/diagnostic lines (they start with "#") and partial lines are ignored. */
+function parseSensorLine(line){
+  if(typeof line!=='string'||line.length<5||line.length>240||line[0]==='#')return null;
+  const num=key=>{const m=line.match(new RegExp('(?:^|[^A-Za-z0-9_])'+key+'\\s*[:=]\\s*(-?\\d+(?:\\.\\d+)?)','i'));return m?Number(m[1]):null};
+  const x=num('X'),y=num('Y'),z=num('Z');
+  if(x===null||y===null||z===null)return null;
+  if(Math.abs(x)>65535||Math.abs(y)>65535||Math.abs(z)>65535)return null;
+  const mv=line.match(/(?:^|[^A-Za-z])MOVING\s*[:=]\s*(1|0|true|false)\b/i);
+  return {x,y,z,moving:mv?/^(1|true)$/i.test(mv[1]):null,step:num('STEP'),dev:num('DEV'),t:num('T')};
+}
+
+/* ───────────────────── Serial state → text shown in the UI ───────────────────── */
+function describeSerial(state,detail=''){
+  const d=detail?String(detail).slice(0,70):'';
+  switch(state){
+    case'unsupported':return{tag:'Use Chrome or Edge',readout:'Web Serial is not available in this browser',tone:'bad'};
+    case'idle':return{tag:'Connect ESP32',readout:'Click Connect ESP32 · close Arduino Serial Monitor first',tone:'idle'};
+    case'picking':return{tag:'Choose ESP32 port…',readout:'Pick the CP2102 / USB Serial COM port in the browser dialog',tone:'wait'};
+    case'cancelled':return{tag:'Port picker cancelled',readout:'No port chosen · click Connect ESP32 to try again',tone:'warn'};
+    case'opening':return{tag:'Opening port…',readout:'Opening at 115200 baud',tone:'wait'};
+    case'busy':return{tag:'Port busy',readout:'Close Arduino Serial Monitor / other serial apps, then reconnect',tone:'bad'};
+    case'denied':return{tag:'Serial blocked',readout:d||'Open the game on http://localhost or http://127.0.0.1',tone:'bad'};
+    case'waiting':return{tag:'Connected · waiting for data',readout:'Port open · waiting for X/Y/Z lines (board may be rebooting)',tone:'wait'};
+    case'nodata':return{tag:'Connected · no data',readout:d==='stalled'?'Data stopped · check USB cable / board reset':(d&&d!=='no-lines'?d:'No X=,Y=,Z= lines · check sketch is uploaded and 115200 baud'),tone:'warn'};
+    case'active':return{tag:'ESP32 active',readout:'',tone:'ok'};
+    case'lost':return{tag:'ESP32 unplugged',readout:'USB device lost · replug and click Connect ESP32',tone:'bad'};
+    case'error':return{tag:'USB error',readout:d||'Serial port error',tone:'bad'};
+    default:return{tag:String(state),readout:d,tone:'idle'};
+  }
+}
+
+/* ───────────────────────────── Web Serial link ─────────────────────────────
+   `api` is navigator.serial (or a mock in tests). The link owns the port exclusively. */
+class SerialLink{
+  constructor(o){
+    this.api=o.api||null;this.baud=o.baudRate||115200;this.now=o.now||(()=>performance.now());
+    this.onState=o.onState||(()=>{});this.onSample=o.onSample||(()=>{});
+    this.noDataMs=o.noDataMs||3000;this.staleMs=o.staleMs||1500;this.reconnectDelay=o.reconnectDelay??900;
+    this.state='';this.detail='';this.port=null;this.reader=null;this.stop=false;this.loop=null;this.timer=null;
+    this.lastDataAt=0;this.openedAt=0;this.lastText='';this.lastTs=0;
+    this.samples=0;this.ignored=0;this.recovered=0;this.opening=false;this.auto=null;
+    this.writeQueue=Promise.resolve();
+    this.state=this.api?'idle':'unsupported';   // silent: the app renders the initial state itself
+    if(this.api&&this.api.addEventListener){
+      this.api.addEventListener('disconnect',e=>{if(this.port&&(!e||!e.target||e.target===this.port)&&!this.stop&&this.reader)this.reader.cancel().catch(()=>{})});
+      this.api.addEventListener('connect',()=>{if(this.state==='lost'&&!this.opening)setTimeout(()=>{if(this.state==='lost')this.reconnectKnown()},this.reconnectDelay)});
+    }
+  }
+  get supported(){return!!this.api}
+  get connected(){return!!this.port}
+  _set(state,detail=''){if(state===this.state&&detail===this.detail)return;this.state=state;this.detail=detail;this.onState(state,detail)}
+  async connect(){
+    if(!this.api)return this._set('unsupported');
+    if(this.auto){try{await this.auto}catch{}}      // let a silent re-connect to a known port finish first
+    if(this.opening||this.port)return;
+    this.opening=true;
+    try{
+      this._set('picking');
+      let port;
+      try{port=await this.api.requestPort()}
+      catch(e){
+        if(e&&(e.name==='NotFoundError'||e.name==='AbortError'))this._set('cancelled');
+        else if(e&&e.name==='SecurityError')this._set('denied',e.message);
+        else this._set('error',e&&e.message);
+        return;
+      }
+      await this._open(port);
+    }finally{this.opening=false}
+  }
+  reconnectKnown(){return this.auto=this._reconnectKnown().finally(()=>{this.auto=null})}
+  async _reconnectKnown(){
+    if(!this.api||this.opening||this.port||!this.api.getPorts)return false;
+    this.opening=true;
+    try{
+      let ports=[];try{ports=await this.api.getPorts()}catch{}
+      for(const p of ports)if(await this._open(p))return true;
+      return false;
+    }finally{this.opening=false}
+  }
+  async _open(port){
+    this._set('opening');
+    const opts={baudRate:this.baud,bufferSize:4096};
+    try{await port.open(opts)}
+    catch(e){
+      if(e&&e.name==='InvalidStateError'){
+        // Port reported as already open (stale handle from this page): close it and retry once.
+        try{await port.close();await port.open(opts)}catch(e2){this._openFail(e2);return false}
+      }else{this._openFail(e);return false}
+    }
+    // Leave DTR/RTS de-asserted so the ESP32 auto-reset circuit does not hold the chip in reset (best effort).
+    try{if(port.setSignals)await port.setSignals({dataTerminalReady:false,requestToSend:false})}catch{}
+    this.port=port;this.stop=false;this.lastDataAt=0;this.lastText='';this.lastTs=0;this.openedAt=this.now();
+    this.samples=0;this.ignored=0;
+    this._set('waiting');
+    this.timer=setInterval(()=>this._tick(),250);
+    this.loop=this._read(port);
+    return true;
+  }
+  _openFail(e){
+    const n=e&&e.name;
+    if(n==='NetworkError')this._set('busy');
+    else if(n==='SecurityError')this._set('denied',e.message);
+    else if(n==='NotFoundError')this._set('lost');
+    else this._set('error',(e&&e.message)||n||'open failed');
+  }
+  async _read(port){
+    const dec=new TextDecoder();let buf='',fatal=null;
+    try{
+      outer:while(!this.stop&&port.readable){
+        const reader=port.readable.getReader();this.reader=reader;
+        try{
+          for(;;){
+            const{value,done}=await reader.read();
+            if(done){if(!this.stop)fatal=fatal||{name:'EndOfStream'};break outer}
+            if(value&&value.length){
+              buf+=dec.decode(value,{stream:true});
+              const parts=buf.split(/\r?\n/);buf=parts.pop();
+              if(buf.length>512)buf='';
+              this._chunk(parts.map(p=>p.trim()));
+            }
+          }
+        }catch(e){
+          if(this.stop)break outer;
+          const n=e&&e.name;
+          if(n==='BufferOverrunError'||n==='FramingError'||n==='ParityError'||n==='BreakError'){this.recovered++;buf='';continue outer}
+          fatal=e||{name:'Error'};break outer;
+        }finally{try{reader.releaseLock()}catch{}if(this.reader===reader)this.reader=null}
+      }
+    }finally{
+      clearInterval(this.timer);this.timer=null;
+      try{await port.close()}catch{}
+      const user=this.stop;this.port=null;this.stop=false;
+      if(user)this._set('idle');
+      else if(!fatal||fatal.name==='NetworkError'||fatal.name==='EndOfStream')this._set('lost');
+      else this._set('error',fatal.message||fatal.name);
+    }
+  }
+  _chunk(lines){
+    // Lines that arrive in one USB chunk are back-dated by their device-time (T=) spacing; the last line = "now".
+    const now=this.now(),got=[];
+    for(const text of lines){
+      if(!text)continue;
+      const smp=parseSensorLine(text);
+      if(!smp){this.ignored++;if(text[0]==='#'||/[A-Za-z]{3}/.test(text))this.lastText=text.slice(0,60)}
+      else got.push(smp);
+    }
+    if(!got.length)return;
+    let tLast=null;for(let i=got.length-1;i>=0;i--)if(got[i].t!==null){tLast=got[i].t;break}
+    for(const smp of got){
+      let ts=now;
+      if(smp.t!==null&&tLast!==null){const back=tLast-smp.t;if(back>=0&&back<1000)ts=now-back}
+      if(ts<this.lastTs)ts=this.lastTs;           // keep timestamps monotonic across chunks
+      this.lastTs=ts;this.samples++;this.onSampleOut(smp,ts);
+    }
+    this.lastDataAt=now;
+  }
+  onSampleOut(smp,ts){
+    if(this.state!=='active')this._set('active');
+    this.onSample({...smp,ts});
+  }
+  _tick(){
+    if(!this.port)return;
+    const now=this.now();
+    if(!this.lastDataAt){if(now-this.openedAt>this.noDataMs)this._set('nodata',this.lastText?('Board says: '+this.lastText):'no-lines')}
+    else if(now-this.lastDataAt>this.staleMs&&this.state==='active')this._set('nodata','stalled');
+  }
+  async disconnect(){
+    if(!this.port){this._set('idle');return}
+    this.stop=true;
+    try{if(this.reader)await this.reader.cancel()}catch{}
+    if(this.loop)await this.loop;
+  }
+  sendLine(text){
+    if(!this.port||!this.port.writable)return Promise.resolve(false);
+    const port=this.port;
+    this.writeQueue=this.writeQueue.then(async()=>{
+      if(this.port!==port||!port.writable)return false;
+      const writer=port.writable.getWriter();
+      try{await writer.write(new TextEncoder().encode(text+'\n'));return true}
+      finally{writer.releaseLock()}
+    }).catch(()=>false);
+    return this.writeQueue;
+  }
+}
+
+/* ───────────────────── Calibrated motion model for the XYZ sensor ─────────────────────
+   Counts are raw ESP32 ADC values. The sensor does NOT give hand position – only motion.
+   1. Calibration: hold still ~1.5 s → baseline (the player's neutral grip incl. gravity) + noise floor.
+   2. d = smoothed − baseline   (calibrated direction, includes any held tilt)
+   3. delta = smoothed now − smoothed ~120 ms ago  (short-term change; a held tilt gives ~0, so it never triggers)
+   4. Swipe = |delta_xy| above threshold. Direction is locked from the leading lobe, then a refractory period
+      swallows the opposite "braking" lobe. Z only adds to strength, never to direction.
+   5. The baseline follows slow tilt changes only while the sensor is still. */
+class SensorMotion{
+  constructor(){
+    this.CAL_HOLD_MS=1500;this.CAL_TOL=70;this.CAL_SETTLE=3;this.MIN_CAL=12;
+    this.DELTA_MS=120;this.PEAK_MS=110;this.ACTIVE_MS=300;this.REFRACTORY_MS=420;
+    this.BASE_THR=100;this.MAX_THR=420;this.STILL_MS=400;this.ADAPT_TAU_MS=4000;
+    this.sens=1;this.adapt=true;this.axis={swap:false,invX:false,invY:false};
+    this.reset();
+  }
+  reset(){
+    this.state='idle';this.s=null;this.raw=null;this.hist=[];this.base=null;this.sigma={x:6,y:6,z:6};
+    this.cal=[];this.calStart=null;this.calSeen=0;this.calMovedAt=-1e9;this.calProgress=0;this.readyAt=0;
+    this.swipe=null;this.swipeId=0;this.refractoryUntil=0;this.stillSince=0;this.lastT=0;this.d={x:0,y:0,z:0};this.delta={x:0,y:0,z:0};this.thr=this.BASE_THR;
+  }
+  startCalibration(){this.state='calibrating';this.cal=[];this.calStart=null;this.calSeen=0;this.calProgress=0;this.swipe=null;this.base=null}
+  get ready(){return this.state==='ready'}
+  threshold(){return clamp(Math.max(this.BASE_THR,9*Math.max(this.sigma.x,this.sigma.y))/clamp(this.sens,.3,3),40,this.MAX_THR)}
+  mapAxes(x,y){
+    let a=this.axis.swap?y:x,b=this.axis.swap?x:y;
+    if(this.axis.invX)a=-a;if(this.axis.invY)b=-b;
+    return{x:a,y:-b};                       // sensor +Y = screen up
+  }
+  _unit(v){const m=Math.hypot(v.x,v.y)||1;return{x:v.x/m,y:v.y/m}}
+  push(x,y,z,t){
+    this.lastT=t;this.raw={x,y,z};
+    if(!this.s)this.s={x,y,z};
+    else{const a=.55;this.s.x+=(x-this.s.x)*a;this.s.y+=(y-this.s.y)*a;this.s.z+=(z-this.s.z)*a}
+    const s=this.s;this.hist.push({t,x:s.x,y:s.y,z:s.z});
+    while(this.hist.length&&t-this.hist[0].t>700)this.hist.shift();
+    if(this.state==='calibrating'){this._calibrate(t);return null}
+    if(this.state!=='ready')return null;
+    return this._track(t);
+  }
+  _calibrate(t){
+    const s=this.s;this.calSeen++;
+    if(this.calSeen<=this.CAL_SETTLE)return;
+    if(this.cal.length>=5){
+      const m=this._mean(this.cal);
+      if(Math.max(Math.abs(s.x-m.x),Math.abs(s.y-m.y),Math.abs(s.z-m.z))>this.CAL_TOL){this.cal=[];this.calStart=null;this.calMovedAt=t}
+    }
+    if(this.calStart===null)this.calStart=t;
+    this.cal.push({x:s.x,y:s.y,z:s.z});
+    this.calProgress=clamp((t-this.calStart)/this.CAL_HOLD_MS,0,1);
+    if(this.calProgress>=1&&this.cal.length>=this.MIN_CAL){
+      const m=this._mean(this.cal),sd=k=>Math.sqrt(this.cal.reduce((a,p)=>a+(p[k]-m[k])**2,0)/this.cal.length);
+      this.base=m;this.sigma={x:clamp(sd('x'),3,40),y:clamp(sd('y'),3,40),z:clamp(sd('z'),3,40)};
+      this.state='ready';this.readyAt=t;this.stillSince=t;this.swipe=null;this.refractoryUntil=t+500;this.hist=this.hist.slice(-1);
+    }
+  }
+  _mean(a){const n=a.length||1;return{x:a.reduce((q,p)=>q+p.x,0)/n,y:a.reduce((q,p)=>q+p.y,0)/n,z:a.reduce((q,p)=>q+p.z,0)/n}}
+  _ref(t){
+    for(let i=this.hist.length-1;i>=0;i--)if(this.hist[i].t<=t-this.DELTA_MS)return this.hist[i];
+    const o=this.hist[0];return o&&t-o.t>=this.DELTA_MS*.6?o:null;
+  }
+  _track(t){
+    const s=this.s,b=this.base;
+    this.d={x:s.x-b.x,y:s.y-b.y,z:s.z-b.z};
+    const r=this._ref(t);
+    const dl=r?{x:s.x-r.x,y:s.y-r.y,z:s.z-r.z}:{x:0,y:0,z:0};this.delta=dl;
+    const dxy=Math.hypot(dl.x,dl.y),str=Math.hypot(dxy,.5*dl.z);
+    this.thr=this.threshold();
+    // Baseline follows tilt only while still (short-term change small for STILL_MS) and not mid-swipe.
+    const stillTol=Math.max(30,6*Math.max(this.sigma.x,this.sigma.y,this.sigma.z));
+    if(dxy<stillTol&&Math.abs(dl.z)<stillTol){
+      if(!this.stillSince)this.stillSince=t;
+      if(this.adapt&&t-this.stillSince>this.STILL_MS&&!this.swipe){
+        const dt=Math.max(0,t-(this._lastAdaptT||t));this._lastAdaptT=t;
+        const a=1-Math.exp(-dt/this.ADAPT_TAU_MS);b.x+=(s.x-b.x)*a;b.y+=(s.y-b.y)*a;b.z+=(s.z-b.z)*a;
+      }else this._lastAdaptT=t;
+    }else{this.stillSince=0;this._lastAdaptT=t}
+    let started=null;
+    if(this.swipe&&t>this.swipe.end)this.swipe=null;
+    if(!this.swipe){
+      if(t>=this.refractoryUntil&&dxy>this.thr){
+        this.swipe={id:++this.swipeId,t0:t,end:t+this.ACTIVE_MS,peak:dxy,vx:dl.x,vy:dl.y,strength:str,locked:false};
+        this.refractoryUntil=t+this.REFRACTORY_MS;started=this.swipe;
+      }
+    }else if(!this.swipe.locked){
+      // Track the leading lobe only: ignore changes that point against the initial direction (the braking lobe),
+      // and lock once the magnitude passes its first peak.
+      const w=this.swipe,dot=dl.x*w.vx+dl.y*w.vy;
+      if(dot>0&&dxy>w.peak){w.peak=dxy;w.vx=dl.x;w.vy=dl.y;w.strength=str}
+      if(dot<=0||dxy<w.peak*.7||t-w.t0>this.PEAK_MS)w.locked=true;
+    }
+    return started;
+  }
+  activeSwipe(t){
+    const w=this.swipe;if(!w||t>w.end)return null;
+    return{id:w.id,t0:w.t0,dir:this._unit(this.mapAxes(w.vx,w.vy)),strength:w.strength/this.thr};
+  }
+  view(t){
+    const d=this.d,m=this.mapAxes(d.x,d.y),mag=Math.hypot(m.x,m.y),u=mag>1e-6?{x:m.x/mag,y:m.y/mag}:{x:0,y:0};
+    return{state:this.state,calProgress:this.calProgress,calMoved:t-this.calMovedAt<1200,raw:this.raw,d,dir:u,mag,thr:this.thr,swipe:this.activeSwipe(t),readyAt:this.readyAt,base:this.base};
+  }
+}
+
+/* ───────────────────────────── Hand tracking helpers ───────────────────────────── */
+return{clamp,parseSensorLine,describeSerial,SerialLink,SensorMotion};
+})();
+</script>
+<script id="game">
+const $=s=>document.querySelector(s),clamp=Core.clamp;
+/* ───────── prefs ───────── */
+const aircraftCatalog={
+  aero:{label:'AeroPlane',url:'assets/aeroplane/aeroplane.glb',orientation:{yaw:0,pitch:0,roll:0}},
+  biplane:{label:'Biplane · propeller',url:'assets/aeroplane/aircraft.glb',orientation:{yaw:180,pitch:0,roll:0}},
+  f35:{label:'F-35 Lightning II · jet',url:'assets/aeroplane/f-35a_lightning_ii.glb',orientation:{yaw:0,pitch:-90,roll:0}}
+};
+const PK='planeGamePrefs',prefs={range:280,swap:false,invX:false,invY:false,best:0,aircraft:'biplane',orientations:{}};
+try{Object.assign(prefs,JSON.parse(localStorage.getItem(PK)||'{}'))}catch{}
+if(!aircraftCatalog[prefs.aircraft])prefs.aircraft='biplane';
+const savedOrientations=prefs.orientations&&typeof prefs.orientations==='object'?prefs.orientations:{};
+prefs.orientations={};
+for(const[id,definition]of Object.entries(aircraftCatalog)){
+  const saved=savedOrientations[id]||{},base=definition.orientation;
+  prefs.orientations[id]={yaw:Number.isFinite(+saved.yaw)?clamp(+saved.yaw,-180,180):base.yaw,pitch:Number.isFinite(+saved.pitch)?clamp(+saved.pitch,-180,180):base.pitch,roll:Number.isFinite(+saved.roll)?clamp(+saved.roll,-180,180):base.roll};
+}
+const savePrefs=()=>{try{localStorage.setItem(PK,JSON.stringify(prefs))}catch{}};
+const motion=new Core.SensorMotion();motion.adapt=false;      // a held bank angle must NOT be re-zeroed
+function applyPrefs(){motion.axis={swap:prefs.swap,invX:prefs.invX,invY:prefs.invY};$('#range').value=prefs.range;$('#rangeVal').textContent=prefs.range;$('#axSwap').checked=prefs.swap;$('#axInvX').checked=prefs.invX;$('#axInvY').checked=prefs.invY}
+applyPrefs();$('#best').textContent=prefs.best;
+for(const id of['#range','#axSwap','#axInvX','#axInvY'])$(id).addEventListener('input',()=>{prefs.range=+$('#range').value;prefs.swap=$('#axSwap').checked;prefs.invX=$('#axInvX').checked;prefs.invY=$('#axInvY').checked;$('#rangeVal').textContent=prefs.range;applyPrefs();savePrefs()});
+let activeAircraftRoot=null,activeAircraftId=null,aircraftMixer=null,aircraftLoadToken=0;
+function orientationFor(id=prefs.aircraft){return prefs.orientations[id]}
+function syncAircraftControls(){
+  $('#aircraftSelect').value=prefs.aircraft;
+  const o=orientationFor();
+  for(const axis of['yaw','pitch','roll']){$('#air'+axis[0].toUpperCase()+axis.slice(1)).value=o[axis];$('#air'+axis[0].toUpperCase()+axis.slice(1)+'Val').textContent=Math.round(o[axis])+'°'}
+}
+function applyAircraftOrientation(){
+  if(activeAircraftRoot&&activeAircraftId===prefs.aircraft){const o=orientationFor();activeAircraftRoot.rotation.order='YXZ';activeAircraftRoot.rotation.set(THREE.MathUtils.degToRad(o.pitch),THREE.MathUtils.degToRad(o.yaw),THREE.MathUtils.degToRad(o.roll))}
+  syncAircraftControls();savePrefs();
+}
+$('#aircraftSelect').addEventListener('change',()=>{prefs.aircraft=$('#aircraftSelect').value;syncAircraftControls();savePrefs();loadAircraft(prefs.aircraft)});
+for(const axis of['yaw','pitch','roll'])$('#air'+axis[0].toUpperCase()+axis.slice(1)).addEventListener('input',()=>{orientationFor()[axis]=+$('#air'+axis[0].toUpperCase()+axis.slice(1)).value;applyAircraftOrientation()});
+$('#resetAircraftOrientation').addEventListener('click',()=>{prefs.orientations[prefs.aircraft]={...aircraftCatalog[prefs.aircraft].orientation};applyAircraftOrientation()});
+syncAircraftControls();
+
+/* ───────── ESP32 link ───────── */
+let lastFw=null,readyFlashUntil=0;
+function onSerialState(state,detail){
+  const d=Core.describeSerial(state,detail);$('#espStatus').textContent=d.tag;$('#espStatus').dataset.tone=d.tone;
+  $('#connectEsp').textContent=['waiting','active','nodata','opening'].includes(state)?'Disconnect ESP32':'Connect ESP32';$('#connectEsp').disabled=state==='picking';
+  $('#linkMsg').textContent=state==='active'?'':d.readout;
+  if(state==='active'&&!motion.ready)motion.startCalibration();
+  if(!['waiting','active','nodata'].includes(state)){motion.reset();lastFw=null}
+}
+const link=new Core.SerialLink({api:'serial'in navigator?navigator.serial:null,onState:onSerialState,onSample:s=>{lastFw=s;motion.push(s.x,s.y,s.z,s.ts)}});
+$('#connectEsp').addEventListener('click',()=>{if(link.connected)link.disconnect();else link.connect()});
+function recalibrate(){
+  if(link.state!=='active'){flash('Connect the ESP32 first · '+Core.describeSerial(link.state,link.detail).tag,2500);return}
+  motion.startCalibration();
+}
+$('#calBtn').addEventListener('click',recalibrate);
+if(link.supported)link.reconnectKnown();
+let flashUntil=0;function flash(t,ms){$('#calText').textContent=t;$('#calFill').style.width='0%';$('#calBanner').classList.remove('hidden','ready');flashUntil=performance.now()+ms}
+
+/* ───────── input: sensor tilt (preferred) or keyboard ───────── */
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
+  if(e.code==='KeyC')recalibrate();if(e.code==='KeyP')togglePause();if((e.code==='Enter'||e.code==='Space')&&state!=='playing')startGame()});
+addEventListener('keyup',e=>{keys[e.code]=false});
+const ctl={roll:0,pitch:0,src:'keys',rawRoll:0,rawPitch:0};
+function readControl(dt,now){
+  let tr=0,tp=0,src='keys';
+  if(link.state==='active'&&motion.ready){
+    src='sensor';const m=motion.mapAxes(motion.d.x,motion.d.y),dz=Math.max(18,3*Math.max(motion.sigma.x,motion.sigma.y)),R=Math.max(dz+40,prefs.range);
+    const f=v=>{const a=Math.abs(v);if(a<dz)return 0;const n=clamp((a-dz)/(R-dz),0,1);return Math.sign(v)*Math.pow(n,1.15)};
+    tr=f(m.x);tp=f(-m.y);                                     // sensor +Y (screen up) = climb
+  }
+  const kx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0),ky=(keys.ArrowUp||keys.KeyW?1:0)-(keys.ArrowDown||keys.KeyS?1:0);
+  if(kx||ky){tr=kx;tp=ky;src='keys'}
+  ctl.src=src;ctl.rawRoll=tr;ctl.rawPitch=tp;
+  const k=1-Math.exp(-dt*9);ctl.roll+=(tr-ctl.roll)*k;ctl.pitch+=(tp-ctl.pitch)*k;
+}
+
+/* ───────── three.js scene ───────── */
+const renderer=new THREE.WebGLRenderer({canvas:$('#gl'),antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.75));
+const scene=new THREE.Scene(),SKY=0x8fd3ff;scene.background=new THREE.Color(SKY);scene.fog=new THREE.Fog(SKY,140,560);
+const camera=new THREE.PerspectiveCamera(65,1,.1,1200);
+scene.add(new THREE.HemisphereLight(0xffffff,0x5a7a50,.95));
+const sun=new THREE.DirectionalLight(0xfff3d6,.8);sun.position.set(-60,120,40);scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.MeshLambertMaterial({color:0x6bb35e}));ground.rotation.x=-Math.PI/2;scene.add(ground);
+const M=(c,o={})=>new THREE.MeshLambertMaterial({color:c,...o});
+function buildPlane(){
+  const g=new THREE.Group(),red=M(0xe5483c),white=M(0xf4f4f0),dark=M(0x2b2e3b);
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(.9,.6,6,12),white);body.rotation.x=Math.PI/2;g.add(body);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.9,1.6,12),red);nose.rotation.x=-Math.PI/2;nose.position.z=-3.7;g.add(nose);
+  const wing=new THREE.Mesh(new THREE.BoxGeometry(11,.18,2.2),red);wing.position.set(0,-.1,-.3);g.add(wing);
+  const tailW=new THREE.Mesh(new THREE.BoxGeometry(4,.14,1.1),red);tailW.position.set(0,.1,2.6);g.add(tailW);
+  const fin=new THREE.Mesh(new THREE.BoxGeometry(.14,1.7,1.3),red);fin.position.set(0,1.0,2.55);g.add(fin);
+  const cock=new THREE.Mesh(new THREE.SphereGeometry(.65,10,8),M(0x6ec6ff));cock.scale.set(1,.8,1.5);cock.position.set(0,.65,-.9);g.add(cock);
+  const prop=new THREE.Mesh(new THREE.BoxGeometry(3.2,.18,.12),dark);prop.position.z=-4.55;g.add(prop);g.userData.prop=prop;
+  g.rotation.order='YXZ';return g;
+}
+const plane=buildPlane();scene.add(plane);
+function disposeAircraftObject(root){
+  if(!root)return;
+  root.traverse(part=>{
+    if(part.geometry)part.geometry.dispose();
+    if(part.material){const materials=Array.isArray(part.material)?part.material:[part.material];for(const material of materials){for(const key of Object.keys(material)){const value=material[key];if(value&&value.isTexture)value.dispose()}material.dispose()}}
+  });
+}
+function loadAircraft(id=prefs.aircraft){
+  if(!THREE.GLTFLoader)return; // Keep the procedural plane usable in stripped-down test harnesses.
+  const definition=aircraftCatalog[id];if(!definition)return;
+  const token=++aircraftLoadToken;
+  $('#aircraftStatus').textContent='Loading '+definition.label+'…';
+  const loader=new THREE.GLTFLoader();
+  loader.load(definition.url,gltf=>{
+    if(token!==aircraftLoadToken){disposeAircraftObject(gltf.scene);return}
+    const model=gltf.scene;
+    model.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(model),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+    const scale=10.5/Math.max(size.x,size.y,size.z);
+    model.scale.setScalar(scale);
+    model.position.set(-center.x*scale,-center.y*scale,-center.z*scale);
+    if(aircraftMixer)aircraftMixer.stopAllAction();
+    for(const child of [...plane.children])disposeAircraftObject(child);
+    const orientedRoot=new THREE.Group();orientedRoot.add(model);
+    plane.clear();plane.add(orientedRoot);activeAircraftRoot=orientedRoot;activeAircraftId=id;plane.userData.prop=null;
+    aircraftMixer=gltf.animations.length?new THREE.AnimationMixer(model):null;
+    if(aircraftMixer)for(const clip of gltf.animations){const action=aircraftMixer.clipAction(clip);action.timeScale=id==='biplane'?5:1;action.play()}
+    applyAircraftOrientation();
+    $('#aircraftStatus').textContent=definition.label+(gltf.animations.length?' · animation playing':' · ready');
+  },event=>{
+    if(token===aircraftLoadToken&&event.total)$('#aircraftStatus').textContent='Loading '+definition.label+' · '+Math.round(event.loaded/event.total*100)+'%';
+  },error=>{
+    if(token!==aircraftLoadToken)return;
+    $('#aircraftStatus').textContent='Could not load model; keeping current aircraft';
+    console.warn('Could not load '+definition.label+'; keeping the current aircraft.',error);
+  });
+}
+loadAircraft(prefs.aircraft);
+/* world objects scroll toward +z (the plane flies toward -z) */
+const world={obst:[],rings:[],decor:[]};
+const SPAWN_Z=-650,KILL_Z=40,BOUND_X=55,MIN_Y=2.2,MAX_Y=60;
+function mkTower(x,z){const h=14+Math.random()*30,w=6+Math.random()*7,m=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),M(0xb9bfd0));m.position.set(x,h/2,z);scene.add(m);return{kind:'tower',m,x,w,d:w,h}}
+function mkMountain(x,z){const h=22+Math.random()*34,R=10+Math.random()*12,m=new THREE.Mesh(new THREE.ConeGeometry(R,h,9),M(0x7d6f5f));m.position.set(x,h/2,z);scene.add(m);return{kind:'mountain',m,x,R,h}}
+function mkRing(x,y,z){const r=7.5,m=new THREE.Mesh(new THREE.TorusGeometry(r,.7,8,24),M(0xffc23d,{emissive:0x553300}));m.position.set(x,y,z);scene.add(m);return{m,x,y,r,done:false}}
+function mkCloud(){const g=new THREE.Group(),mat=M(0xffffff,{transparent:true,opacity:.92});for(let i=0;i<4+Math.random()*3;i++){const s=new THREE.Mesh(new THREE.SphereGeometry(6+Math.random()*7,8,6),mat);s.position.set((Math.random()-.5)*20,(Math.random()-.5)*4,(Math.random()-.5)*10);g.add(s)}
+  g.position.set((Math.random()-.5)*400,55+Math.random()*50,SPAWN_Z-Math.random()*200);scene.add(g);return{m:g}}
+function mkPatch(z){const w=20+Math.random()*60,d=20+Math.random()*60,c=[0x5aa653,0x7bbf63,0xc9b86a,0x4f9a58][Math.floor(Math.random()*4)],m=new THREE.Mesh(new THREE.BoxGeometry(w,.1,d),M(c));m.position.set((Math.random()-.5)*600,.06,z);scene.add(m);return{m}}
+for(let i=0;i<70;i++)world.decor.push(mkPatch(-Math.random()*700+40));
+for(let i=0;i<14;i++){const c=mkCloud();c.m.position.z=-Math.random()*700;world.decor.push(c)}
+function clearWorld(){for(const k of['obst','rings'])for(const o of world[k])scene.remove(o.m);world.obst=[];world.rings=[]}
+
+/* ───────── game state ───────── */
+let state='menu',paused=false,score=0,lives=3,dist=0,elapsed=0,speed=60,combo=0,spawnLeft=0,invuln=0,shake=0,P={x:0,y:22,vx:0,vy:0},lastT=0,ringsHit=0;
+const setOverlay=(id,on)=>$(id).classList.toggle('hidden',!on);
+function sendLives(){if(link.state==='active')link.sendLine('LIVES='+lives)}
+function startGame(){if(state==='playing')return;clearWorld();state='playing';paused=false;score=0;lives=3;sendLives();dist=0;elapsed=0;combo=0;ringsHit=0;spawnLeft=30;invuln=0;P={x:0,y:22,vx:0,vy:0};setOverlay('#menu',false);setOverlay('#over',false);hud()}
+function togglePause(){if(state!=='playing')return;paused=!paused;setOverlay('#pause',paused)}
+$('#startBtn').addEventListener('click',startGame);$('#againBtn').addEventListener('click',startGame);
+function gameOver(){state='over';if(score>prefs.best){prefs.best=score;savePrefs()}$('#finalScore').textContent=score;$('#best').textContent=prefs.best;setOverlay('#over',true)}
+function hud(){$('#score').textContent=score;$('#lives').textContent='♥'.repeat(Math.max(0,lives))+'♡'.repeat(Math.max(0,3-lives));$('#alt').textContent=Math.round(P.y*3.2)+' m';$('#spd').textContent=Math.round(speed*2.2)+' km/h';$('#combo').textContent=combo>1?'×'+combo:''}
+function spawnWave(){
+  const r=Math.random(),px=clamp(P.x,-BOUND_X,BOUND_X);
+  if(r<.55){world.rings.push(mkRing(clamp(px+(Math.random()-.5)*60,-BOUND_X+8,BOUND_X-8),clamp(P.y+(Math.random()-.5)*34,8,MAX_Y-6),SPAWN_Z))}
+  else if(r<.8)world.obst.push(mkTower(clamp(px+(Math.random()-.5)*50,-BOUND_X-10,BOUND_X+10),SPAWN_Z));
+  else world.obst.push(mkMountain(clamp(px+(Math.random()-.5)*60,-BOUND_X-15,BOUND_X+15),SPAWN_Z));
+}
+function hitObstacle(o){
+  const dx=P.x-o.x,dz=0-o.m.position.z;
+  if(o.kind==='tower')return Math.abs(dx)<o.w/2+1.4&&Math.abs(dz)<o.d/2+1.4&&P.y<o.h+.9;
+  const rr=Math.hypot(dx,dz);return P.y<o.h&&rr<o.R*(1-P.y/o.h)+1.2;
+}
+function step(dt){
+  elapsed+=dt;speed=60+Math.min(90,elapsed*1.1);dist+=speed*dt;
+  P.vx+=(ctl.roll*46-P.vx)*(1-Math.exp(-dt*4));P.vy+=(ctl.pitch*34-P.vy)*(1-Math.exp(-dt*4));
+  P.x=clamp(P.x+P.vx*dt,-BOUND_X,BOUND_X);P.y=clamp(P.y+P.vy*dt,MIN_Y,MAX_Y);
+  if(P.x===-BOUND_X||P.x===BOUND_X)P.vx*=.3;
+  spawnLeft-=speed*dt;if(spawnLeft<=0){spawnWave();spawnLeft=45+Math.random()*45-Math.min(20,elapsed*.2)}
+  invuln=Math.max(0,invuln-dt);shake=Math.max(0,shake-dt*2.5);
+  for(const o of world.obst){
+    if(invuln<=0&&hitObstacle(o)){lives--;sendLives();invuln=1.8;shake=1;combo=0;if(lives<=0){hud();gameOver();return}}
+  }
+  for(const rg of world.rings){
+    if(!rg.done&&rg.m.position.z>=-.5){
+      rg.done=true;const d=Math.hypot(P.x-rg.x,P.y-rg.y);
+      if(d<rg.r+1.2){combo++;ringsHit++;score+=10*Math.min(combo,5);rg.m.material.emissive.setHex(0x55ff88);rg.m.material.color.setHex(0x6dffa0)}else combo=0;
+    }
+  }
+  const sc=Math.floor(dist/25);if(sc>(step.lastD||0)){score+=sc-(step.lastD||0);step.lastD=sc}
+  hud();
+}
+function scroll(dt,sp){
+  for(const k of['obst','rings'])for(let i=world[k].length-1;i>=0;i--){const o=world[k][i];o.m.position.z+=sp*dt;if(o.m.position.z>KILL_Z){scene.remove(o.m);world[k].splice(i,1)}}
+  for(const o of world.decor){o.m.position.z+=sp*dt;if(o.m.position.z>KILL_Z){o.m.position.z=SPAWN_Z-Math.random()*60;o.m.position.x=(Math.random()-.5)*(o.m.position.y>10?400:600)}}
+}
+
+/* ───────── panel / banner ───────── */
+function renderUi(now){
+  const on=link.state==='active',v=motion.view(now);
+  $('#spState').textContent=!on?'NO SENSOR':v.state==='calibrating'?'CALIBRATING':v.state==='ready'?'READY':'NOT CALIBRATED';$('#spState').dataset.tone=on&&v.state==='ready'?'ok':on?'wait':'idle';
+  $('#ctlSrc').textContent=ctl.src==='sensor'?'tilt control':'keyboard control';
+  if(on&&lastFw){$('#valX').textContent=lastFw.x;$('#valY').textContent=lastFw.y;$('#valZ').textContent=lastFw.z}else for(const a of['X','Y','Z'])$('#val'+a).textContent='—';
+  const bx=ctl.roll*50,by=-ctl.pitch*50;Object.assign($('#barX').style,{left:bx<0?(50+bx)+'%':'50%',width:Math.abs(bx)+'%'});Object.assign($('#barY').style,{left:by<0?(50+by)+'%':'50%',width:Math.abs(by)+'%'});
+  $('#horizon').setAttribute('transform',`rotate(${(-ctl.roll*35).toFixed(1)}) translate(0 ${(ctl.pitch*12).toFixed(1)})`);
+  const b=$('#calBanner');
+  if(on&&v.state==='calibrating'){b.classList.remove('hidden','ready');$('#calText').textContent=v.calMoved?'Moving — hold your hand flat and still…':'Hold your hand FLAT and still · '+Math.round(v.calProgress*100)+'%';$('#calFill').style.width=Math.round(v.calProgress*100)+'%';readyFlashUntil=0}
+  else if(on&&v.state==='ready'){if(!readyFlashUntil)readyFlashUntil=now+2500;if(now<readyFlashUntil){b.classList.remove('hidden');b.classList.add('ready');$('#calText').textContent='Calibrated ✓ This is level flight — tilt to steer';$('#calFill').style.width='100%'}else if(now>flashUntil)b.classList.add('hidden')}
+  else if(now>flashUntil)b.classList.add('hidden');
+}
+
+/* ───────── main loop ───────── */
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
+const camPos=new THREE.Vector3(0,26,16);
+function frame(ms){
+  const now=ms,dt=clamp((now-lastT)/1000||0,0,.05);lastT=now;
+  readControl(dt,now);
+  const active=state==='playing'&&!paused;
+  if(active)step(dt);
+  scroll(paused?0:dt,state==='playing'?speed:state==='over'?0:30);
+  const px=state==='playing'||state==='over'?P.x:Math.sin(now/2000)*8,py=state==='playing'||state==='over'?P.y:22+Math.sin(now/1500)*3;
+  plane.position.set(px,py,0);
+  const roll=state==='playing'?ctl.roll:Math.sin(now/2000)*.3,pitch=state==='playing'?ctl.pitch:0;
+  plane.rotation.z+=(-roll*.75-plane.rotation.z)*(1-Math.exp(-dt*8));plane.rotation.x+=(pitch*.45-plane.rotation.x)*(1-Math.exp(-dt*8));plane.rotation.y+=(-roll*.28-plane.rotation.y)*(1-Math.exp(-dt*8));
+  if(aircraftMixer)aircraftMixer.update(dt);
+  if(plane.userData.prop)plane.userData.prop.rotation.z+=dt*60;plane.visible=invuln<=0||Math.floor(now/90)%2===0;
+  const tgt=new THREE.Vector3(px*.75,py+4.2,17);camPos.lerp(tgt,1-Math.exp(-dt*5));
+  camera.position.copy(camPos);if(shake>0)camera.position.add(new THREE.Vector3((Math.random()-.5)*shake*1.2,(Math.random()-.5)*shake*1.2,0));
+  camera.lookAt(px*.9,py+.6,-30);camera.fov=65+(speed-60)*.12;camera.updateProjectionMatrix();
+  renderer.render(scene,camera);
+  renderUi(now);
+  requestAnimationFrame(frame);
+}
+onSerialState(link.state,link.detail);requestAnimationFrame(frame);
+window.__plane={link,motion,ctl,prefs,world,get:()=>({state,score,lives,P,speed,dist,invuln,ringsHit,combo}),startGame,step,P:()=>P,setP:(x,y)=>{P.x=x;P.y=y},plane,spawnWave,readControl};
+</script>
+</body></html>
